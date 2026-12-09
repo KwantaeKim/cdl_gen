@@ -229,6 +229,19 @@ def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625)
     for w in wires:
         out.append(f'(schCreateWire cdlgenCV "draw" "full" (list {" ".join(node(n) for n in w)}) {width} {snap} 0.0)')
 
+    # net labels: short stub off a terminal, labelled (no pin created)
+    for lb in wire.get("labels", []):
+        i, t = lb["term"].split(".")
+        dx, dy = {"left": (-1, 0), "right": (1, 0), "up": (0, 1), "down": (0, -1)}[lb.get("dir", "left")]
+        ln = _snap(lb.get("len", STUB), snap)
+        hx, hy = _snap(dx * ln, snap), _snap(dy * ln, snap)
+        out.append(
+            f'(let ((p (cdlgenTermXY {i} "{t}")) q m w) '
+            f'(setq q (list (plus (xCoord p) {hx}) (plus (yCoord p) {hy}))) '
+            f'(setq m (list (plus (xCoord p) {_snap(hx / 2.0, snap)}) (plus (yCoord p) {_snap(hy / 2.0, snap)}))) '
+            f'(setq w (car (schCreateWire cdlgenCV "draw" "full" (list p q) {width} {snap} 0.0))) '
+            f'(schCreateWireLabel cdlgenCV w m "{lb["net"]}" "lowerLeft" "R0" "stick" 0.0625 nil))')
+
     # standalone pins
     for p in pins:
         out.append(f'(schCreatePin cdlgenCV ipin "{p["name"]}" "{p.get("dir","inputOutput")}" nil {pt(p["x"], p.get("y",0.0))} "{p.get("orient","R0")}")')

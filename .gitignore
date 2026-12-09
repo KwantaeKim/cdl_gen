@@ -12,6 +12,7 @@
 !newlib.py
 !config.py
 !extract.py
+!symgen.py
 !cdl_gen.il
 !techmap.json
 !devmap.txt
