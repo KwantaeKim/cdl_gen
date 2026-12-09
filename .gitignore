@@ -23,6 +23,9 @@
 # Templates (recurse into subfolders)
 !templates/
 !templates/**
+templates/*_sym.json
+!templates/nmos_sym.json
+!templates/pmos_sym.json
 
 # Never track caches
 __pycache__/

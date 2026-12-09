@@ -3,7 +3,11 @@
   "lib": "gpdk045",
   "cells": {
     "nmos": "nmos1v",
-    "pmos": "pmos1v"
+    "pmos": "pmos1v",
+    "nmos_lvt": "nmos1v_lvt",
+    "pmos_lvt": "pmos1v_lvt",
+    "nmos_hvt": "nmos1v_hvt",
+    "pmos_hvt": "pmos1v_hvt"
   },
   "params": {
     "l": "l",
@@ -15,5 +19,6 @@
     "l": "1u",
     "w_f": "1u",
     "n_f": 1
-  }
+  },
+  "callbacks": []
 }

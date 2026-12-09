@@ -29,8 +29,11 @@ def pdkparams(p, tm=None):
     q = dict(p)
     if "w_tot" in pname and "w_tot" not in q and {"w_f", "n_f"} <= set(q):
         m = re.match(r'^\s*([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)\s*([a-zA-Z]*)\s*$', str(q["w_f"]))
-        if m:
-            q["w_tot"] = f"{float(m.group(1)) * int(q['n_f']):g}{m.group(2)}"
+        if m and str(q["n_f"]).isdigit():           # design variables: left to the PDK callback
+            q["w_tot"] = f"{float(m.group(1)) * int(q['n_f']):.12g}{m.group(2)}"
+    for k in p:
+        if k not in pname and k != "w_tot":
+            print(f"[CDL Gen]: WARNING - '{k}' is not in techmap.json params, ignored")
     return {pname[k]: v for k, v in q.items() if k in pname}
 
 def createlib(lib_name, tech=None):
@@ -57,16 +60,14 @@ EOC
 ''', shell=True, cwd=work_dir)
 
 def scratchstart(lib_dir):
-    """Wipe existing cells in the library when --scratch is set."""
-    from . import args
+    """Delete the cells this script generates (one per subckt) when --scratch is set."""
+    from . import args, subckt
     if args.scratch:
-        print("[CDL Gen]: Generating from scratch ...")
-        subprocess.run(
-            f"find {lib_dir} \
-            -mindepth 1 -maxdepth 1 \
-            -type d ! -name '__pycache__' \
-            -exec rm -rf {{}} +",
-            shell=True)
+        for s in subckt.all_subckts:
+            path = os.path.join(lib_dir, s.name)
+            if os.path.isdir(path):
+                print(f"[CDL Gen]: Deleting {s.name} ...")
+                shutil.rmtree(path)
 
 def spicein(cdl_filename, work_dir, lib_dir):
     """Import the CDL netlist with spiceIn ('spiceIn man' for the manual)."""
@@ -90,7 +91,7 @@ def spicein(cdl_filename, work_dir, lib_dir):
     print(f"[CDL Gen]: Moved logs -> {logs_dir}/")
 
 def topsymgen(ckt_top):
-    from . import args, lib_dir
+    from . import args, lib_dir, work_dir
     if args.topsym:
         lib_name = os.path.basename(lib_dir)
         print(f"[CDL Gen]: Generating top cell symbol ...")
@@ -108,7 +109,7 @@ schPinListToSymbol(
 )
 exit()
 EOC
-''', shell=True)
+''', shell=True, cwd=work_dir)
 
 def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625):
     """
@@ -142,7 +143,7 @@ def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625)
     if ext:
         pins   = ext.get("pins", place.get("pins", []))
         wires  = ext.get("wires", [])
-        diodes = ports = []
+        diodes = ports = rails = []
     else:
         pins   = place.get("pins", [])
         diodes = wire.get("diodes", [])
@@ -166,26 +167,30 @@ def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625)
     for inst in insts:
         k = master_of(inst)
         if k not in masters:
-            masters[k] = f"m{len(masters)}"
+            masters[k] = f"cdlgenM{len(masters)}"
             out.append(f'(setq {masters[k]} (dbOpenCellViewByType "{k[0]}" "{k[1]}" "{k[2]}"))')
     out.append('(setq ipin (dbOpenCellViewByType "basic" "iopin" "symbol"))')
 
     # place instances (sizing from the params arg, not the layout)
     params = params or {}
+    tmap   = techmap()
+    cbs    = [tmap["params"][k] for k in tmap.get("callbacks", []) if k in tmap["params"]]   # none unless listed
     for inst in insts:
         nm = inst["name"]
         out.append(f'(setq {nm} (schCreateInst cdlgenCV {masters[master_of(inst)]} "{nm}" {pt(inst["x"], inst.get("y", row_y))} "{inst.get("orient","R0")}"))')
         prm = params.get(nm, inst.get("params", {}))
         if prm:
-            sets = " ".join(f'(cdf~>{k}~>value = "{v}")' for k, v in prm.items())
-            out.append(f'(let ((cdf (cdfGetInstCDF {nm}))) (when cdf {sets}))')
+            vals = " ".join(f'(list "{k}" "{v}")' for k, v in prm.items())
+            run  = " ".join(f'"{k}"' for k in cbs if k in prm)
+            out.append(f'(cdlgenSetParams {nm} (list {vals}) (list {run}))')
 
     # rails: auto-wire a row by top/bottom terminal to a shared rail + pin
     if rails:
         for inst in insts:
             nm = inst["name"]
             out.append(f'(setq {nm}_p (cdlgenTermPts {nm}))')
-            out.append(f'(setq {nm}_t (car {nm}_p)) (setq {nm}_b (cadr {nm}_p))')
+            out.append(f'(setq {nm}_t (car {nm}_p)) (setq {nm}_b (car (last {nm}_p)))')   # highest and lowest pin
+        spans = {}                                    # (edge, clearance) -> [(net, x_min, x_max)]
         for rail in rails:
             net, edge = rail["net"], rail["edge"]
             clr, pin_x = rail.get("clearance", 1.0), rail["pin_x"]
@@ -205,6 +210,11 @@ def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625)
             for w, _ in members:
                 out.append(f'(schCreateWire cdlgenCV "draw" "full" (list {w} (list (xCoord {w}) {rv})) {width} {snap} 0.0)')
             xs = [x for _, x in members] + [pin_x]
+            for other, lo, hi in spans.setdefault((edge, clr), []):  # same edge + clearance = same height
+                if min(xs) <= hi and lo <= max(xs):
+                    print(f"[CDL Gen]: WARNING - rails '{other}' and '{net}' overlap at the same height on the {edge} edge "
+                          f"and will be shorted; give them different 'clearance' values")
+            spans[(edge, clr)].append((net, min(xs), max(xs)))
             out.append(f'(schCreateWire cdlgenCV "draw" "full" (list (list {min(xs)} {rv}) (list {max(xs)} {rv})) {width} {snap} 0.0)')
             out.append(f'(schCreatePin cdlgenCV ipin "{net}" "inputOutput" nil (list {pin_x} {rv}) "R0")')
 
@@ -220,15 +230,6 @@ def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625)
         dr, ln = p.get("dir", "left"), _snap(p.get("len", STUB), snap)
         out.append(f'(cdlgenPortStub {i} "{t}" "{p["net"]}" {ln} "{dr}" {width} {snap})')
 
-    # explicit wires (Inst.term anchors to the real terminal)
-    def node(n):
-        if isinstance(n, str):
-            i, t = n.split(".")
-            return f'(cdlgenTermXY {i} "{t}")'
-        return f'(list {_snap(n[0], snap)} {_snap(n[1], snap)})'
-    for w in wires:
-        out.append(f'(schCreateWire cdlgenCV "draw" "full" (list {" ".join(node(n) for n in w)}) {width} {snap} 0.0)')
-
     # net labels: short stub off a terminal, labelled (no pin created)
     for lb in wire.get("labels", []):
         i, t = lb["term"].split(".")
@@ -241,6 +242,15 @@ def placesch(cell, placement, dstlib=None, params=None, snap=SNAP, width=0.0625)
             f'(setq m (list (plus (xCoord p) {_snap(hx / 2.0, snap)}) (plus (yCoord p) {_snap(hy / 2.0, snap)}))) '
             f'(setq w (car (schCreateWire cdlgenCV "draw" "full" (list p q) {width} {snap} 0.0))) '
             f'(schCreateWireLabel cdlgenCV w m "{lb["net"]}" "lowerLeft" "R0" "stick" 0.0625 nil))')
+
+    # explicit wires (Inst.term anchors to the real terminal)
+    def node(n):
+        if isinstance(n, str):
+            i, t = n.split(".")
+            return f'(cdlgenTermXY {i} "{t}")'
+        return f'(list {_snap(n[0], snap)} {_snap(n[1], snap)})'
+    for w in wires:
+        out.append(f'(schCreateWire cdlgenCV "draw" "full" (list {" ".join(node(n) for n in w)}) {width} {snap} 0.0)')
 
     # standalone pins
     for p in pins:
@@ -290,6 +300,9 @@ exit()
 EOC
 ''', shell=True, cwd=work_dir, capture_output=True, text=True)
     p = _parse_dumpsch(r.stdout)
+    if not p["wires"] and not p["pins"]:
+        print(f"[CDL Gen]: ERROR - nothing extracted from {dstlib}/{cell}, {cell}.json left as it was")
+        return None
     path = os.path.join(lib_dir, f"{cell}.json")
     data = json.load(open(path)) if os.path.exists(path) else {"place": {}}
     data["wire_ext"] = {"wires": p["wires"], "pins": p["pins"]}   # snapshot; place/wire kept
