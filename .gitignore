@@ -12,6 +12,7 @@
 !newlib.py
 !config.py
 !extract.py
+!symgen.py
 !cdl_gen.il
 !techmap.json
 !devmap.txt
@@ -22,6 +23,9 @@
 # Templates (recurse into subfolders)
 !templates/
 !templates/**
+templates/*_sym.json
+!templates/nmos_sym.json
+!templates/pmos_sym.json
 
 # Never track caches
 __pycache__/

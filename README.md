@@ -51,9 +51,10 @@ virtuoso/
 | Key | Meaning |
 |---|---|
 | `lib` | PDK library holding the primitives |
-| `cells` | `{"nmos": "nmos1v", "pmos": "pmos1v"}` |
+| `cells` | `{"nmos": "nmos1v", "pmos": "pmos1v", ...}` |
 | `params` | `{"l": "l", "w_f": "fw", "n_f": "fingers", "w_tot": "w"}` |
 | `defaults` | `{"l": "1u", "w_f": "1u", "n_f": 1}` |
+| `callbacks` | optional, e.g. `["l", "w_f", "n_f", "w_tot"]`: sizes whose PDK callbacks `placesch` runs |
 
 You size devices with general names; `params` translates them:
 
@@ -64,7 +65,7 @@ You size devices with general names; `params` translates them:
 | `n_f` | number of fingers |
 | `w_tot` | total width — optional, computed as `w_f` × `n_f` |
 
-Add `w_tot` only if your PDK has a total-width parameter. `cdl_gen` writes CDF values directly, so the PDK never computes it for you.
+Add `w_tot` only if your PDK has a total-width parameter. `cdl_gen` writes CDF values directly, so the PDK never computes it for you. If your PDK must recompute other parameters from the sizes, list them in `callbacks`.
 
 #### Find your PDK's names
 
@@ -147,9 +148,11 @@ Terminals are `[D, G, S, B]`. Sizing lives here, never in the `.json`. A script 
 | Block | Holds |
 |---|---|
 | `place` | `instances`, `pins` |
-| `wire` | `wires`, `rails`, `diodes`, `ports` |
+| `wire` | `wires`, `rails`, `diodes`, `ports`, `labels` |
 
 **A net is named by the pin on it.** Give every net that needs a name a `ports` or `rails` entry; the rest become `net1`, `net2`, ...
+
+**A `labels` entry replaces a long wire.** `{"net": "VSS", "term": "C1.MINUS", "dir": "down"}` draws a short labelled stub, connected by name to the rest of `VSS`.
 
 Instances name their master as `{"device": "nmos"}` (resolved via `techmap.json`) or `{"lib": ..., "cell": ...}`.
 
@@ -169,12 +172,12 @@ This writes a `wire_ext` block into `<cell>.json`, leaving `place` and `wire` un
 
 | Flag | Description |
 |---|---|
-| `--scratch` | Delete existing cells in the library before importing |
+| `--scratch` | Delete the script's cells before importing |
 | `--topsym` | Generate a Virtuoso symbol view for the top-level cell |
 
 ```bash
 python3 lib/script.py                    # import into existing library
-python3 lib/script.py --scratch          # wipe cells first, then import
+python3 lib/script.py --scratch          # delete the script's cells first, then import
 python3 lib/script.py --topsym           # also generate top cell symbol
 python3 lib/script.py --scratch --topsym # both
 ```
@@ -204,7 +207,7 @@ cdlgenRefresh()
 | `cdlgenDumpNets(lib cell)` | Print each net, its terminals, and whether it is a pin |
 | `cdlgenSetFingers(lib cell)` | Toggle each device's finger count (from `techmap.json`) so PDK total width recomputes |
 
-The remaining helpers (`cdlgenDrawSym`, `cdlgenPlaceSch`, `cdlgenDumpSch`, `cdlgenTermXY`, `cdlgenTermPts`, `cdlgenDiode`, `cdlgenPortStub`, `cdlgenTechParam`) are invoked in batch by `drawsym` / `placesch` / `extractsch`; you don't call them by hand.
+The remaining helpers (`cdlgenDrawSym`, `cdlgenPlaceSch`, `cdlgenDumpSch`, `cdlgenTermXY`, `cdlgenTermPts`, `cdlgenDiode`, `cdlgenPortStub`, `cdlgenSetParams`, `cdlgenTechParam`) are invoked in batch by `drawsym` / `placesch` / `extractsch`; you don't call them by hand.
 
 ## Core API
 
@@ -219,10 +222,11 @@ The remaining helpers (`cdlgenDrawSym`, `cdlgenPlaceSch`, `cdlgenDumpSch`, `cdlg
 | `cdl_gen.createlib(lib_name, tech=None)` | Create a Virtuoso library and register it in `cds.lib` (idempotent) |
 | `cdl_gen.pathsetup()` | Resolve module name and working directories from the calling script |
 | `cdl_gen.write_cdl(filename)` | Serialize all subcircuits to a `.cdl` file |
-| `cdl_gen.scratchstart(lib_dir)` | If `--scratch` is set, wipe existing cells in the library |
+| `cdl_gen.scratchstart(lib_dir)` | If `--scratch` is set, delete the cells this script generates |
 | `cdl_gen.spicein(cdl, work_dir, lib_dir)` | Run Cadence `spiceIn` to import the netlist |
 | `cdl_gen.topsymgen(cell_name)` | If `--topsym` is set, generate a Virtuoso symbol view |
 | `cdl_gen.drawsym(cell, spec)` | Draw a custom symbol from `templates/<spec>_sym.json` |
+| `symgen.sym(shape, cell, left, right, top, bottom)` | Draw an amplifier (`"A"`) or oscillator (`"O"`) symbol with these pins; import it with `from cdl_gen import symgen` |
 | `cdl_gen.placesch(cell, placement, params=None)` | Rebuild a schematic cleanly from a placement (dict, JSON path, or `None`); `params` sets per-instance CDF values |
 | `cdl_gen.extractsch(cell)` | Snapshot a hand-edited schematic into the `wire_ext` block of `<cell>.json` |
 | `cdl_gen.del_pycache(script_dir)` | Remove `__pycache__` left by the generator script |

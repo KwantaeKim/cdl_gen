@@ -24,9 +24,9 @@ newlib   = "cdlgenPrim"
 
 tm       = cdl_gen.techmap()         # process map (single source of truth)
 libname  = tm["lib"]                 # library to import the primitives from
-cells    = tm["cells"]               # primitive -> PDK cell (model)
+cells    = {k: v for k, v in tm["cells"].items() if "mos" in k}   # transistor -> PDK cell (model)
 pname    = tm["params"]              # general name -> PDK-specific param name
-sizing   = tm["defaults"]            # general param defaults (l, w_f, n_f)
+sizing   = {k: v for k, v in tm["defaults"].items() if k in ("l", "w_f", "n_f")}   # defaults
 
 cdl_gen.createlib(newlib, tech=libname)
 
@@ -69,7 +69,7 @@ cdl_gen.spicein(cdl_filename, cdl_gen.work_dir, cdl_gen.lib_dir)
 cdl_gen.del_pycache(cdl_gen.script_dir)
 for primname in cells:
     cdl_gen.topsymgen(primname)
-    cdl_gen.drawsym(primname, spec=primname)
+    cdl_gen.drawsym(primname, spec="pmos" if "pmos" in primname else "nmos")
 '''
 
 run_dir   = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

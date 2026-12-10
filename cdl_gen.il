@@ -169,6 +169,23 @@
     )
 )
 
+; cdlgenSetParams(inst values cbs) : set CDF values ((name value) ...), then run the PDK callbacks of cbs.
+(defun cdlgenSetParams (inst values cbs)
+    (let (p cb cdfgForm (cdfgData (cdfGetInstCDF inst)))
+        (setq cdfgForm cdfgData)                 ; PDK callbacks read these two
+        (foreach v values
+            (setq p (and cdfgData (cdfFindParamByName cdfgData (car v))))
+            (if p
+                (p~>value = (cadr v))
+                (printf "[CDL Gen]: WARNING - %s has no parameter '%s'\n" inst~>name (car v))))
+        (foreach k cbs
+            (setq p (and cdfgData (cdfFindParamByName cdfgData k)))
+            (setq cb (and p p~>callback))
+            (when (and cb (nequal cb "")) (errset (evalstring cb) t)))
+        t
+    )
+)
+
 ; cdlgenTermPts(inst) : list of an instance's terminal points, sorted top->bottom (y desc).
 (defun cdlgenTermPts (inst)
     (let (pts)
@@ -188,6 +205,7 @@
                 (let ((fig (car it~>term~>pins~>fig)))
                     (when fig
                         (setq res (centerBox (dbTransformBBox fig~>bBox inst~>transform)))))))
+        (unless res (error "[CDL Gen]: %s has no terminal %s" inst~>name termName))
         res
     )
 )

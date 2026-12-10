@@ -4,7 +4,7 @@
 # Group         : TSirc Group, Aalto University
 # Created       : 28.Jun.2026
 # -----------------------------------------------------------------------------
-# README        : Extract a hand-tuned schematic's wires into <cell>_wire.json
+# README        : Extract a hand-tuned schematic's wires into <cell>.json (wire_ext)
 # Usage         : python3 cdl_gen/extract.py <lib> <cell>
 # -----------------------------------------------------------------------------
 
