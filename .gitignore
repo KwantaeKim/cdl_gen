@@ -20,6 +20,10 @@
 !LICENSE
 !logo--cdl_gen.png
 
+# Figures shown in the README
+!docs/
+!docs/*.png
+
 # Templates (recurse into subfolders)
 !templates/
 !templates/**
